@@ -1,12 +1,12 @@
 name: fl_echarts
 description: "ECharts for Flutter — Android, iOS, macOS, Web & Windows. No JS knowledge needed. Powered by an embedded WebView."
-version: 0.3.0
+version: 0.3.1
 homepage: https://github.com/AyoubDar/fl_echarts
 repository: https://github.com/AyoubDar/fl_echarts
 
 environment:
-  sdk: ^3.0.0
-  flutter: ">=3.10.0"
+  sdk: ^3.3.0
+  flutter: ">=3.19.0"
 
 platforms:
   android:
@@ -21,6 +21,7 @@ dependencies:
 
   webview_flutter: ^4.13.0
   webview_windows: ^0.4.0
+  web: ^1.1.0
 
 dev_dependencies:
   flutter_test:

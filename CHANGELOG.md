@@ -1,3 +1,9 @@
+## 0.3.1
+
+* Migrate web implementation from `dart:html` to `package:web` + `dart:js_interop`.
+* Enables `flutter build web --wasm` (dart2wasm compatibility).
+* Bump minimum Dart SDK to 3.3 and Flutter to 3.19 (required by `package:web`).
+
 ## 0.3.0
 
 * Re-add **Web** support via a custom `HtmlElementView` iframe — no `webview_flutter_web` dependency, no `addJavaScriptChannel` limitation.

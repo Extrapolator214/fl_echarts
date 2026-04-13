@@ -1,21 +1,21 @@
-// This file is only imported on web platforms (dart.library.js_interop / dart.library.html).
+// This file is only imported on web platforms (dart.library.js_interop).
 // It uses a raw HtmlElementView + iframe so that:
 //   1. window.parent.postMessage() from the iframe reaches the Flutter window directly.
 //   2. Flutter can send JS commands back via contentWindow.postMessage().
 // This avoids webview_flutter_web which does not implement addJavaScriptChannel.
 
-// ignore: avoid_web_libraries_in_flutter, deprecated_member_use
-import 'dart:html' as html;
+import 'dart:js_interop';
 import 'dart:ui_web' as ui_web;
 import 'package:flutter/widgets.dart';
+import 'package:web/web.dart' as web;
 import 'webview_common.dart';
 
 int _viewCounter = 0;
 
 class EChartsWebViewWeb implements EChartsWebView {
   late final String _viewId;
-  html.IFrameElement? _iframe;
-  void Function(html.Event)? _messageListener;
+  web.HTMLIFrameElement? _iframe;
+  JSFunction? _messageListener;
 
   @override
   Future<void> init(
@@ -28,24 +28,25 @@ class EChartsWebViewWeb implements EChartsWebView {
     _viewId = 'fl_echarts_${_viewCounter++}';
 
     // Listen for window.parent.postMessage() calls from the iframe.
-    _messageListener = (html.Event event) {
-      if (event is html.MessageEvent) {
-        final data = event.data;
-        if (data is String) {
-          onMessage(data);
-        }
+    // Store the converted JSFunction so add/remove see the same instance.
+    _messageListener = ((web.Event event) {
+      final data = (event as web.MessageEvent).data.dartify();
+      if (data is String) {
+        onMessage(data);
       }
-    };
-    html.window.addEventListener('message', _messageListener);
+    }).toJS;
+    web.window.addEventListener('message', _messageListener);
 
     // Register the iframe as a Flutter platform view.
     ui_web.platformViewRegistry.registerViewFactory(_viewId, (int id) {
-      _iframe = html.IFrameElement()
-        ..src = _createBlobUrl(htmlContent)
-        ..style.border = 'none'
-        ..style.width = '100%'
-        ..style.height = '100%';
-      return _iframe!;
+      final iframe =
+          web.document.createElement('iframe') as web.HTMLIFrameElement
+            ..src = _createBlobUrl(htmlContent);
+      iframe.style.border = 'none';
+      iframe.style.width = '100%';
+      iframe.style.height = '100%';
+      _iframe = iframe;
+      return iframe;
     });
 
     onCreated();
@@ -56,29 +57,32 @@ class EChartsWebViewWeb implements EChartsWebView {
   /// Using a Blob URL (instead of srcdoc) keeps the DOM attribute small and
   /// avoids browser limits on srcdoc content size (~1 MB for echarts).
   String _createBlobUrl(String content) {
-    final blob = html.Blob([content], 'text/html');
-    return html.Url.createObjectUrl(blob);
+    final parts = [content.toJS].toJS;
+    final blob = web.Blob(parts, web.BlobPropertyBag(type: 'text/html'));
+    return web.URL.createObjectURL(blob);
   }
 
   @override
   Future<void> loadHtmlString(String htmlString) async {
-    if (_iframe != null) {
+    final iframe = _iframe;
+    if (iframe != null) {
       // Revoke previous blob URL to avoid memory leaks.
-      final oldSrc = _iframe!.src;
-      if (oldSrc != null && oldSrc.startsWith('blob:')) {
-        html.Url.revokeObjectUrl(oldSrc);
+      final oldSrc = iframe.src;
+      if (oldSrc.startsWith('blob:')) {
+        web.URL.revokeObjectURL(oldSrc);
       }
-      _iframe!.src = _createBlobUrl(htmlString);
+      iframe.src = _createBlobUrl(htmlString);
     }
   }
 
   @override
   Future<void> runJavaScript(String script) async {
     // Post a command to the iframe; the HTML template's message listener executes it.
-    _iframe?.contentWindow?.postMessage(
-      {'_flEchartsCmd': true, 'script': script},
-      '*',
-    );
+    final payload = <String, dynamic>{
+      '_flEchartsCmd': true,
+      'script': script,
+    }.jsify();
+    _iframe?.contentWindow?.postMessage(payload, '*'.toJS);
   }
 
   @override
@@ -88,8 +92,9 @@ class EChartsWebViewWeb implements EChartsWebView {
 
   @override
   void dispose() {
-    if (_messageListener != null) {
-      html.window.removeEventListener('message', _messageListener);
+    final listener = _messageListener;
+    if (listener != null) {
+      web.window.removeEventListener('message', listener);
       _messageListener = null;
     }
   }
