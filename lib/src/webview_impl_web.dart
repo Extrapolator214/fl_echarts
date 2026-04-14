@@ -45,12 +45,58 @@ class EChartsWebViewWeb implements EChartsWebView {
       iframe.style.border = 'none';
       iframe.style.width = '100%';
       iframe.style.height = '100%';
+      _installWheelForwarder(iframe);
       _iframe = iframe;
       return iframe;
     });
 
     onCreated();
     // The {type:'ready'} message arrives via postMessage once the chart is initialised.
+  }
+
+  /// Forwards wheel events from the iframe's document to the host Flutter
+  /// view so the page can scroll while the cursor is over a chart.
+  ///
+  /// The iframe is a cross-document boundary even for blob: URLs: wheel events
+  /// that happen inside it never bubble into the parent window, so Flutter's
+  /// scrollables above/around the chart would otherwise freeze on hover.
+  /// Blob URLs inherit the creator's origin, so [HTMLIFrameElement.contentDocument]
+  /// is accessible and we can attach a capture-phase listener that re-dispatches
+  /// a synthetic [WheelEvent] on the iframe element in the parent DOM. That
+  /// event bubbles up through `flt-platform-view-slot` to `flutter-view`, where
+  /// Flutter's pointer binding picks it up and scrolls the enclosing scrollable.
+  ///
+  /// Mouse/click/hover events are left alone, so echarts tooltips and click
+  /// handlers keep working.
+  void _installWheelForwarder(web.HTMLIFrameElement iframe) {
+    final onLoad = ((web.Event _) {
+      final doc = iframe.contentDocument;
+      if (doc == null) return;
+      final handler = ((web.Event event) {
+        final wheel = event as web.WheelEvent;
+        // Stop the iframe from acting on the wheel (it has no scrollable
+        // content anyway, but this also blocks any default browser scroll).
+        wheel.preventDefault();
+        final rect = iframe.getBoundingClientRect();
+        final init = web.WheelEventInit(
+          deltaX: wheel.deltaX,
+          deltaY: wheel.deltaY,
+          deltaZ: wheel.deltaZ,
+          deltaMode: wheel.deltaMode,
+          clientX: (rect.left + wheel.clientX).round(),
+          clientY: (rect.top + wheel.clientY).round(),
+          bubbles: true,
+          cancelable: true,
+        );
+        iframe.dispatchEvent(web.WheelEvent('wheel', init));
+      }).toJS;
+      doc.addEventListener(
+        'wheel',
+        handler,
+        web.AddEventListenerOptions(capture: true, passive: false),
+      );
+    }).toJS;
+    iframe.addEventListener('load', onLoad);
   }
 
   /// Creates an object URL for [content] typed as text/html and returns it.
